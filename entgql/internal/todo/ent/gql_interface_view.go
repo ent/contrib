@@ -612,7 +612,7 @@ func (q *BookmarkItemViewQuery) PaginateBookmarkItem(
 			}
 			nq := (&ProjectClient{config: q.config}).Query().Where(project.IDIn(ids...))
 			if nodeSel != nil {
-				if err := nq.collectField(ctx, false, opCtx, *nodeSel, nil, projectImplementors...); err != nil {
+				if err := nq.collectField(ctx, false, opCtx, *nodeSel, []string{edgesField, nodeField}, projectImplementors...); err != nil {
 					return nil, err
 				}
 			}
@@ -647,7 +647,7 @@ func (q *BookmarkItemViewQuery) PaginateBookmarkItem(
 			}
 			nq := (&TodoClient{config: q.config}).Query().Where(todo.IDIn(ids...))
 			if nodeSel != nil {
-				if err := nq.collectField(ctx, false, opCtx, *nodeSel, nil, todoImplementors...); err != nil {
+				if err := nq.collectField(ctx, false, opCtx, *nodeSel, []string{edgesField, nodeField}, todoImplementors...); err != nil {
 					return nil, err
 				}
 			}
