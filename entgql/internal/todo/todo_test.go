@@ -3376,6 +3376,65 @@ func TestInterfaceViewConnection(t *testing.T) {
 	require.NotEqual(t, p1.BookmarkItems.Edges[1].Cursor, p2.BookmarkItems.Edges[0].Cursor)
 }
 
+// TestInterfaceViewConnectionNestedArgs verifies that connection arguments on
+// edges selected under a node of the view-backed `bookmarkItems` connection
+// (where, orderBy, first) are applied when the concrete nodes are eager-loaded.
+func TestInterfaceViewConnectionNestedArgs(t *testing.T) {
+	ctx := context.Background()
+	drv, err := sql.Open(dialect.SQLite,
+		fmt.Sprintf("file:%s?mode=memory&cache=shared&_fk=1", t.Name()))
+	require.NoError(t, err)
+	ec := enttest.NewClient(t,
+		enttest.WithOptions(ent.Driver(drv)),
+		enttest.WithMigrateOptions(migrate.WithGlobalUniqueID(true)),
+	)
+	_, err = drv.DB().ExecContext(ctx,
+		"CREATE VIEW bookmark_item_views AS SELECT id, 'Todo' AS kind, category_id, text, name FROM todos UNION ALL SELECT id, 'Project' AS kind, category_projects AS category_id, text, name FROM projects")
+	require.NoError(t, err)
+	gqlc := client.New(handler.NewDefaultServer(gen.NewSchema(ec)))
+
+	parent := ec.Todo.Create().SetText("parent").SetStatus(todo.StatusInProgress).SaveX(ctx)
+	ec.Todo.CreateBulk(
+		ec.Todo.Create().SetText("c1").SetStatus(todo.StatusInProgress).SetParent(parent),
+		ec.Todo.Create().SetText("c2").SetStatus(todo.StatusCompleted).SetParent(parent),
+		ec.Todo.Create().SetText("c3").SetStatus(todo.StatusInProgress).SetParent(parent),
+	).SaveX(ctx)
+
+	var rsp struct {
+		BookmarkItems struct {
+			Edges []struct {
+				Node struct {
+					Text     string
+					Children struct {
+						TotalCount int
+						Edges      []struct{ Node struct{ Text string } }
+					}
+				}
+			}
+		}
+	}
+	gqlc.MustPost(`query {
+		bookmarkItems(first: 10, where: { text: "parent" }) {
+			edges {
+				node {
+					... on Todo {
+						text
+						children(first: 1, where: { statusNEQ: COMPLETED }, orderBy: [{ field: TEXT, direction: DESC }]) {
+							totalCount
+							edges { node { text } }
+						}
+					}
+				}
+			}
+		}
+	}`, &rsp)
+	require.Len(t, rsp.BookmarkItems.Edges, 1)
+	children := rsp.BookmarkItems.Edges[0].Node.Children
+	require.Equal(t, 2, children.TotalCount, "where must be applied")
+	require.Len(t, children.Edges, 1, "first must be applied")
+	require.Equal(t, "c3", children.Edges[0].Node.Text, "orderBy must be applied")
+}
+
 // TestInterfaceConnectionConcreteTypes verifies that nodes of the edge-based
 // BookmarkItem connection are the concrete Todo/Project types, so both the shared
 // interface fragment and type-specific fragments resolve.
