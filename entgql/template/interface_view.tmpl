@@ -442,7 +442,7 @@ import (
 				}
 				nq := (&{{ $impl.ClientName }}{config: q.config}).Query().Where({{ $impl.Package }}.IDIn(ids...))
 				if nodeSel != nil {
-					if err := nq.collectField(ctx, false, opCtx, *nodeSel, nil, {{ nodeImplementorsVar $impl }}...); err != nil {
+					if err := nq.collectField(ctx, false, opCtx, *nodeSel, []string{edgesField, nodeField}, {{ nodeImplementorsVar $impl }}...); err != nil {
 						return nil, err
 					}
 				}
